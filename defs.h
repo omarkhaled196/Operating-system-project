@@ -10,6 +10,9 @@ struct sleeplock;
 struct stat;
 struct superblock;
 
+// Journal statistics shared between kernel and user space (see journalstat.h)
+#include "journalstat.h"
+
 // bio.c
 void            binit(void);
 struct buf*     bread(uint, uint);
@@ -57,6 +60,7 @@ int             writei(struct inode*, char*, uint, uint);
 void            ideinit(void);
 void            ideintr(void);
 void            iderw(struct buf*);
+void            ideflush(void);
 
 // ioapic.c
 void            ioapicenable(int irq, int cpu);
@@ -68,6 +72,8 @@ char*           kalloc(void);
 void            kfree(char*);
 void            kinit1(void*, void*);
 void            kinit2(void*, void*);
+void            inc_ref(uint);
+int             get_ref(uint);
 
 // kbd.c
 void            kbdintr(void);
@@ -83,9 +89,11 @@ void            microdelay(int);
 
 // log.c
 void            initlog(int dev);
-void            log_write(struct buf*);
-void            begin_op();
-void            end_op();
+void            log_write(struct buf*, int, int);
+void            begin_op(void);
+void            end_op(void);
+void            get_journal_stats(struct journal_stats*);
+extern int      crash_at_phase;
 
 // mp.c
 extern int      ismp;
@@ -181,6 +189,7 @@ void            freevm(pde_t*);
 void            inituvm(pde_t*, char*, uint);
 int             loaduvm(pde_t*, char*, struct inode*, uint, uint);
 pde_t*          copyuvm(pde_t*, uint);
+int             handle_cow_fault(pde_t*, uint);
 void            switchuvm(struct proc*);
 void            switchkvm(void);
 int             copyout(pde_t*, uint, void*, uint);

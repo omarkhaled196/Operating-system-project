@@ -21,6 +21,7 @@ struct {
   struct spinlock lock;
   int use_lock;
   struct run *freelist;
+  int refcount[PHYSTOP / PGSIZE];
 } kmem;
 
 // Initialization happens in two phases.
@@ -64,11 +65,21 @@ kfree(char *v)
   if((uint)v % PGSIZE || v < end || V2P(v) >= PHYSTOP)
     panic("kfree");
 
+  if(kmem.use_lock)
+    acquire(&kmem.lock);
+
+  if(kmem.refcount[V2P(v) / PGSIZE] > 0)
+    kmem.refcount[V2P(v) / PGSIZE]--;
+
+  if(kmem.refcount[V2P(v) / PGSIZE] > 0) {
+    if(kmem.use_lock)
+      release(&kmem.lock);
+    return;
+  }
+
   // Fill with junk to catch dangling refs.
   memset(v, 1, PGSIZE);
 
-  if(kmem.use_lock)
-    acquire(&kmem.lock);
   r = (struct run*)v;
   r->next = kmem.freelist;
   kmem.freelist = r;
@@ -87,10 +98,39 @@ kalloc(void)
   if(kmem.use_lock)
     acquire(&kmem.lock);
   r = kmem.freelist;
-  if(r)
+  if(r) {
     kmem.freelist = r->next;
+    kmem.refcount[V2P((char*)r) / PGSIZE] = 1;
+  }
   if(kmem.use_lock)
     release(&kmem.lock);
   return (char*)r;
 }
 
+void
+inc_ref(uint pa)
+{
+  if(pa >= PHYSTOP || pa < V2P(end))
+    panic("inc_ref");
+
+  if(kmem.use_lock)
+    acquire(&kmem.lock);
+  kmem.refcount[pa / PGSIZE]++;
+  if(kmem.use_lock)
+    release(&kmem.lock);
+}
+
+int
+get_ref(uint pa)
+{
+  int count;
+  if(pa >= PHYSTOP || pa < V2P(end))
+    panic("get_ref");
+
+  if(kmem.use_lock)
+    acquire(&kmem.lock);
+  count = kmem.refcount[pa / PGSIZE];
+  if(kmem.use_lock)
+    release(&kmem.lock);
+  return count;
+}
